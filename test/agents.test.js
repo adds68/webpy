@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fsp = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { detectAgents, createAgentManager } = require('../lib/agents');
+const { detectAgents, createAgentManager, AGENT_CLIS } = require('../lib/agents');
 const { createWorkspace } = require('../lib/workspace');
 
 const FAKE = path.join(__dirname, 'fixtures', 'fake-claude');
@@ -76,6 +76,24 @@ test('follow-up prompt uses continue argv', async () => {
   assert.ok(!log[0].includes('--continue'));
   assert.ok(log[1].includes('--continue'));
   assert.ok(log[1].includes('--permission-mode|acceptEdits'));
+});
+
+test('opencode uses a pinned --session id, not --continue', async () => {
+  assert.deepEqual(AGENT_CLIS.opencode.argv('p', false, 'sess-1'), ['run', '--session', 'sess-1', 'p']);
+  assert.deepEqual(AGENT_CLIS.opencode.argv('p', true, 'sess-1'), ['run', '--session', 'sess-1', 'p']);
+  const workspace = createWorkspace();
+  const scratchDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'webpy-test-'));
+  const manager = createAgentManager({
+    workspace,
+    detected: { claude: null, codex: null, opencode: { bin: FAKE, version: 'fake 1.0.0' } },
+    scratchDir,
+  });
+  await manager.prompt({ cli: 'opencode', prompt: 'first' });
+  await manager.prompt({ cli: 'opencode', prompt: 'second' });
+  const log = (await fsp.readFile(path.join(scratchDir, 'args.log'), 'utf8')).trim().split('\n');
+  const session = log[0].match(/--session\|([^|]+)\|/)?.[1];
+  assert.ok(session, 'first call pins a session id');
+  assert.ok(log[1].includes(`--session|${session}|`), 'follow-up reuses the same session id');
 });
 
 test('non-zero exit leaves doc unchanged, releases lock', async () => {

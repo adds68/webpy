@@ -491,7 +491,11 @@ if (require.main === module) {
       console.log(`  ${id.padEnd(12)} ${info ? `${info.version} (${info.bin})` : 'not found'}`);
     }
     const workspace = createWorkspace();
-    const agents = createAgentManager({ workspace, detected: agentBins });
+    const agents = createAgentManager({
+      workspace,
+      detected: agentBins,
+      timeoutMs: Number(process.env.AGENT_TIMEOUT_MS) || 300_000,
+    });
     createApp({ workspace, agents }).listen(PORT, HOST, () => {
       const shown = HOST.includes(':') ? `[${HOST}]` : HOST;
       console.log(`\nwebpy running at http://${shown}:${PORT}`);
