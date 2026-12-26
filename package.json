@@ -1,0 +1,14 @@
+{
+  "name": "webpy",
+  "version": "1.0.0",
+  "description": "Local web app that runs Python and MicroPython code on this machine",
+  "main": "server.js",
+  "private": true,
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT"
+}

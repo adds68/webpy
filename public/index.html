@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f6f1">
+  <meta name="color-scheme" content="light">
+  <title>Python playground · WebPy</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%23c9ef84'/%3E%3Cpath d='m9 13 8 7-8 7m12-1h9' fill='none' stroke='%23212b20' stroke-linecap='square' stroke-width='3.8'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+    <defs>
+      <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M6 9.5h.5m3 0h.5m3 0h.5m3 0h.5m-11 3h.5m3 0h.5m3 0h.5m3 0h.5m-9.5 3h7"/></symbol>
+      <symbol id="i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9" y="9" width="6" height="6" rx=".7"/><path d="M9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3"/></symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 17.5V6a1.5 1.5 0 0 1 1.5-1.5h4L11 7h7.5A1.5 1.5 0 0 1 20 8.5V10M4 18l2.3-7a1.5 1.5 0 0 1 1.4-1h12.4a1.2 1.2 0 0 1 1.1 1.6l-2.1 6.5a1.5 1.5 0 0 1-1.4 1H5a2 2 0 0 1-2-2"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 4.7a1 1 0 0 1 1.5-.8l12 7.3a1 1 0 0 1 0 1.6l-12 7.3a1 1 0 0 1-1.5-.8z" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-file" viewBox="0 0 24 24"><path d="M5 4a1 1 0 0 1 1-1h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1z"/><path d="M14 3v5h5m-9.5 4-2 2 2 2m4-4 2 2-2 2"/></symbol>
+      <symbol id="i-code" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></symbol>
+      <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 6 6 6-6 6m9-1h7"/></symbol>
+      <symbol id="i-clear" viewBox="0 0 24 24"><path d="M3.5 6.5h17M9 6.5V4h6v2.5M6 6.5l1 13h10l1-13m-7.6 3v7m3.2-7v7"/></symbol>
+      <symbol id="i-input" viewBox="0 0 24 24"><path d="M8 5h10.5A1.5 1.5 0 0 1 20 6.5v11a1.5 1.5 0 0 1-1.5 1.5H8M3 12h10m-4-4 4 4-4 4"/></symbol>
+      <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V3m-5 5 5-5 5 5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 6.5V12l3.5 2"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2.8c2.2 1.6 5.2 2.5 8 3v5.6c0 4.4-3.3 7.7-8 9.8-4.7-2.1-8-5.4-8-9.8V5.8c2.8-.5 5.8-1.4 8-3z"/><path d="m8.6 11.9 2.2 2.2 4.7-4.8"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24"><path d="m10.5 4.3-8 14A1.8 1.8 0 0 0 4.1 21h15.8a1.8 1.8 0 0 0 1.6-2.7l-8-14a1.7 1.7 0 0 0-3 0z"/><path d="M12 9v5m0 3v.2"/></symbol>
+    </defs>
+  </svg>
+
+  <a class="skip-link" href="#code">Skip to code editor</a>
+  <header class="topbar">
+    <div class="frame topbar-inner">
+      <div class="identity">
+        <svg class="brand-mark" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="9" fill="#c9ef84"/><path d="m8.5 11.4 7.1 6.6-7.1 6.6m11-1.1h7.2" fill="none" stroke="#202920" stroke-width="3.3" stroke-linecap="square" stroke-linejoin="miter"/></svg>
+        <span class="wordmark">WebPy</span>
+        <span class="edition">Local</span>
+      </div>
+      <div class="topbar-status">
+        <span class="connection" id="connection" data-tone="neutral" role="status"><span class="dot" aria-hidden="true"></span><span id="connection-text">Checking server</span></span>
+        <span class="nav-rule" aria-hidden="true"></span>
+        <button class="shortcut-button" id="shortcuts-open" type="button" aria-haspopup="dialog" aria-controls="shortcuts" title="Keyboard shortcuts"><svg class="icon" aria-hidden="true"><use href="#i-keyboard"/></svg><span>Shortcuts</span></button>
+      </div>
+    </div>
+  </header>
+
+  <main class="frame main-frame">
+    <section class="intro" aria-labelledby="page-title">
+      <div class="intro-copy">
+        <p class="eyebrow"><span class="eyebrow-mark" aria-hidden="true"><i></i><i></i><i></i></span>Local workbench</p>
+        <h1 id="page-title">Python playground<span class="title-dot">.</span></h1>
+        <p class="description">Write and run Python or MicroPython code on your machine.</p>
+      </div>
+      <svg class="circuit-art" viewBox="0 0 364 152" fill="none" aria-hidden="true" focusable="false">
+        <defs>
+          <pattern id="dots" width="10" height="10" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".85" fill="#99a489"/></pattern>
+          <radialGradient id="dot-fade"><stop offset="0" stop-color="white"/><stop offset=".64" stop-color="white" stop-opacity=".8"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient>
+          <mask id="dot-mask"><ellipse cx="190" cy="77" rx="184" ry="91" fill="url(#dot-fade)"/></mask>
+        </defs>
+        <rect width="364" height="152" fill="url(#dots)" opacity=".6" mask="url(#dot-mask)"/>
+        <g stroke="#9aa68f" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m128 89-27 15H61L43 94H22m118 2-43 24H73m76-18-30 17v12m98-26 30 16h40l17 10h29m-99-35 25 13h39l22-13h29m-101-9 23 12h22m-45-24 29-16h38l19-11h20M137 69l-22-12H87L65 44H34m107 15-28-16h-9m52 8-25-14V26"/>
+          <g fill="#f5f6f1"><circle cx="20" cy="94" r="2.4"/><circle cx="71" cy="120" r="2.4"/><circle cx="119" cy="133" r="2.4"/><circle cx="335" cy="131" r="2.4"/><circle cx="351" cy="96" r="2.4"/><circle cx="296" cy="99" r="2.4"/><circle cx="347" cy="48" r="2.4"/><circle cx="32" cy="44" r="2.4"/><circle cx="102" cy="43" r="2.4"/><circle cx="131" cy="24" r="2.4"/></g>
+        </g>
+        <path d="m120 90 69 39 76-42-70-38z" fill="#69745f" opacity=".1"/>
+        <g stroke="#536445" stroke-linejoin="round">
+          <path d="m117 80 71-39 74 39v5l-74 41-71-40z" fill="#d8dfcc"/>
+          <path d="m117 80 71-39 74 39-74 41z" fill="#edf0e6"/><path d="M188 121v5"/>
+          <path d="m128 74 60-33 63 33v6l-63 35-60-34z" fill="#91a77a"/>
+          <path d="m128 74 60-33 63 33-63 35z" fill="#c9ef84"/><path d="M188 109v6"/>
+          <path d="m126 62 62-35 65 35v7l-65 37-62-36z" fill="#a7c872"/>
+          <path d="m126 62 62-35 65 35-65 37z" fill="#d3f596"/><path d="M188 99v7"/>
+        </g>
+        <g stroke="#273326" stroke-width="1.3" stroke-linejoin="round">
+          <path d="m127 52 61-34 64 34v8l-64 36-61-35z" fill="#3d4a38"/>
+          <path d="m127 52 61-34 64 34-64 36z" fill="#2c392b"/><path d="M188 88v8"/>
+        </g>
+        <g transform="matrix(1 .55 -1 .55 188 18)">
+          <rect x="5.7" y="5.7" width="51" height="49" rx="2" stroke="#66745a" stroke-width=".8"/>
+          <path d="m17 20 11 10-11 10m17-1h13" stroke="#d0f58a" stroke-width="3.8" stroke-linecap="square" stroke-linejoin="miter"/>
+          <circle cx="50" cy="11" r="1.4" fill="#bef17b"/>
+        </g>
+        <g stroke="#748467" stroke-width="1.1"><path d="m135 82 5 3m3 1 5 3m3 1 5 3m3 1 5 3m48 2 4-2m3-2 4-2m3-2 4-2m3-2 4-2"/></g>
+      </svg>
+    </section>
+
+    <noscript><p class="no-script">Enable JavaScript to load the runtimes and run code in this workspace.</p></noscript>
+
+    <section class="workbench" aria-label="Python workspace">
+      <div class="toolbar">
+        <div class="runtime-field">
+          <label for="runtime" class="runtime-label"><svg class="icon" aria-hidden="true"><use href="#i-chip"/></svg>Runtime</label>
+          <div class="select-wrap"><select id="runtime" disabled><option>Loading runtimes…</option></select><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></div>
+        </div>
+        <div class="toolbar-actions">
+          <input type="file" id="file-picker" accept=".py,.txt" aria-label="Choose a Python or text file" hidden>
+          <button type="button" class="button button-secondary" id="open-file" title="Open a .py or .txt file (up to 1 MB)"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><span>Open file</span></button>
+          <button type="button" class="button button-run" id="run" aria-keyshortcuts="Control+Enter Meta+Enter" disabled><svg class="icon run-icon" aria-hidden="true"><use href="#i-play"/></svg><span class="spinner" aria-hidden="true" hidden></span><span id="run-label">Run code</span><kbd class="button-key" aria-hidden="true" data-run-key>Ctrl ↵</kbd></button>
+        </div>
+      </div>
+
+      <div class="workspace-message" id="runtime-notice" hidden><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg><span id="runtime-notice-text" role="alert"></span><button type="button" class="text-button" id="retry-runtimes">Retry</button></div>
+      <div class="workspace-message" id="file-notice" hidden><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg><span id="file-notice-text" role="alert"></span><button class="icon-button" type="button" id="dismiss-notice" aria-label="Dismiss file message"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+
+      <div class="workspace-grid">
+        <div class="source-column">
+          <section class="editor-panel" id="editor-panel" aria-labelledby="editor-heading">
+            <header class="editor-header">
+              <div class="file-tab"><svg class="icon" aria-hidden="true"><use href="#i-file"/></svg><span id="filename">main.py</span></div>
+              <h2 id="editor-heading" class="editor-heading"><svg class="icon" aria-hidden="true"><use href="#i-code"/></svg>Code editor</h2>
+            </header>
+            <div class="editor-surface">
+              <div class="gutter" aria-hidden="true"><pre id="line-numbers">1</pre></div>
+              <div class="code-viewport" id="code-viewport">
+                <div class="active-line" id="active-line" aria-hidden="true" hidden></div>
+                <pre class="syntax-layer" id="syntax-layer" aria-hidden="true"></pre>
+                <textarea id="code" class="source-text" aria-labelledby="editor-heading filename" aria-describedby="editor-help" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" wrap="off"># Welcome to WebPy
+import sys
+
+
+def greet(name):
+    return "Hello, {}!".format(name)
+
+
+print(greet("world"))
+print("Runtime:", sys.implementation.name)</textarea>
+              </div>
+            </div>
+            <p class="sr-only" id="editor-help">Tab inserts four spaces. Press Escape to leave the editor. Control or Command plus Enter runs the code. You can also drop a .py or .txt file here.</p>
+            <div class="editor-status" aria-hidden="true"><div class="cursor-info"><span id="cursor-position">Ln 1, Col 1</span><span class="editor-rule"></span><span>Spaces: 4</span></div><span class="drop-hint"><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>Drop a .py or .txt file</span></div>
+            <div class="drop-overlay" aria-hidden="true" hidden><svg class="icon"><use href="#i-upload"/></svg><strong>Drop to open file</strong><span>.py or .txt · Up to 1 MB</span></div>
+          </section>
+
+          <details class="stdin-panel" id="stdin-panel">
+            <summary id="stdin-toggle"><svg class="icon input-icon" aria-hidden="true"><use href="#i-input"/></svg><span class="stdin-title">Standard input</span><span class="stdin-badge">stdin</span><span id="stdin-summary" class="stdin-summary">Optional</span><svg class="icon disclosure-icon" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+            <div class="stdin-content"><label for="stdin">Text to send to your program, one line at a time.</label><textarea id="stdin" rows="3" placeholder="Enter input values here…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea></div>
+          </details>
+        </div>
+
+        <section class="output-panel" id="output-panel" aria-labelledby="output-heading">
+          <header class="output-header"><h2 id="output-heading"><svg class="icon" aria-hidden="true"><use href="#i-terminal"/></svg>Output</h2><button type="button" class="clear-button" id="clear-output" aria-label="Clear output" disabled><svg class="icon" aria-hidden="true"><use href="#i-clear"/></svg>Clear</button></header>
+          <div class="output-body" id="output-body" aria-busy="false">
+            <div id="output-scroll" class="output-scroll" tabindex="0" role="region" aria-label="Program output">
+              <div class="run-notices" id="run-notices" hidden></div>
+              <div class="empty-state" id="empty-state" data-kind="idle">
+                <svg class="console-art" viewBox="0 0 84 64" fill="none" aria-hidden="true" focusable="false"><g stroke-linejoin="round"><rect x="23" y="13" width="44" height="34" rx="4" fill="#e8efdf" stroke="#b3c3a4"/><rect x="17" y="18" width="44" height="34" rx="4" fill="#fafcf6" stroke="#859776" stroke-width="1.4"/><path d="M17 26h44" stroke="#b0bda4"/><path d="m25 32 5 5-5 5m10-1h8" stroke="#526549" stroke-width="1.8" stroke-linecap="round"/><path d="M22 22h1m3 0h1" stroke="#8da17d" stroke-width="1.5" stroke-linecap="round"/></g></svg>
+                <div class="empty-spinner spinner" hidden aria-hidden="true"></div>
+                <h3 id="empty-title">No output yet</h3><p id="empty-description">Run your code to see the results here.</p>
+              </div>
+              <div class="streams" id="streams" hidden>
+                <section class="stream stdout" id="stdout-section" aria-label="Standard output" hidden><h3>stdout</h3><pre id="stdout" dir="auto"></pre></section>
+                <section class="stream stderr" id="stderr-section" aria-label="Standard error" hidden><h3>stderr</h3><pre id="stderr" dir="auto"></pre></section>
+              </div>
+            </div>
+          </div>
+          <div class="run-status" id="run-status" data-tone="neutral" role="status" aria-live="polite" aria-atomic="true"><span class="status-label"><span class="dot" aria-hidden="true"></span><span id="status-text">Checking runtime</span></span><span id="exit-details" hidden></span><span class="duration" id="duration" hidden><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg><span id="duration-text"></span></span></div>
+        </section>
+      </div>
+    </section>
+    <footer class="workbench-note"><p><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>Code runs locally with your permissions. Only run code you trust.</p><div class="limits"><span>10s run limit</span><span class="note-dot" aria-hidden="true"></span><span>1 MB file limit</span></div></footer>
+    <p class="sr-only" id="file-announcement" role="status" aria-live="polite"></p>
+  </main>
+
+  <dialog id="shortcuts" class="shortcuts-dialog" aria-labelledby="shortcuts-title">
+    <div class="dialog-heading"><h2 id="shortcuts-title">Keyboard shortcuts</h2><form method="dialog"><button type="submit" class="icon-button" aria-label="Close shortcuts" autofocus><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></form></div>
+    <dl class="shortcut-list"><div><dt>Run code</dt><dd><kbd id="modifier-key">Ctrl</kbd><kbd>Enter</kbd></dd></div><div><dt>Indent four spaces</dt><dd><kbd>Tab</kbd></dd></div><div><dt>Leave the editor</dt><dd><kbd>Esc</kbd></dd></div></dl>
+    <p>To open a script, choose <strong>Open file</strong> or drop a .py or .txt file onto the editor.</p>
+  </dialog>
+</body>
+</html>
