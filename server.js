@@ -13,6 +13,9 @@ const fsp = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn, execFile } = require('node:child_process');
+const { createWorkspace } = require('./lib/workspace');
+const { detectAgents, createAgentManager } = require('./lib/agents');
+const { createMcpHandler } = require('./lib/mcp');
 
 const HOST = process.env.HOST || '127.0.0.1';
 const PORT = Number(process.env.PORT) || 3000;
@@ -315,46 +318,187 @@ async function handleRun(req, res) {
   }
 }
 
+function handleWorkspaceGet(workspace, res) {
+  sendJson(res, 200, { ...workspace.getDoc(), lock: workspace.getLock() });
+}
+
+async function handleWorkspacePut(workspace, req, res) {
+  const ctype = (req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+  if (ctype !== 'application/json') return sendJson(res, 415, { error: 'Content-Type must be application/json' });
+  let payload;
+  try {
+    payload = JSON.parse(await readBody(req, MAX_BODY_BYTES));
+  } catch (err) {
+    if (err.status === 413) return sendJson(res, 413, { error: 'Request too large' });
+    return sendJson(res, 400, { error: 'Invalid JSON body' });
+  }
+  if (!payload || typeof payload !== 'object') return sendJson(res, 400, { error: 'Invalid JSON body' });
+  const patch = {};
+  for (const key of ['code', 'runtime', 'filename']) {
+    if (payload[key] !== undefined) patch[key] = payload[key];
+  }
+  if (Object.keys(patch).length === 0) return sendJson(res, 400, { error: 'Nothing to update' });
+  const result = workspace.setDoc(patch, 'user');
+  if (!result.ok) {
+    if (result.error === 'locked') {
+      const lock = workspace.getLock();
+      return sendJson(res, 409, { error: `The workspace is locked by ${lock ? lock.label : 'an agent'}` });
+    }
+    return sendJson(res, result.error.includes('1 MB') ? 413 : 400, { error: result.error });
+  }
+  sendJson(res, 200, { rev: result.rev });
+}
+
+function sseData(event) {
+  if (event.type === 'doc') return { ...event.doc, actor: event.actor ?? null };
+  const { type, ...rest } = event;
+  return rest;
+}
+
+function handleEvents(workspace, req, res) {
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  });
+  const send = (type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
+  send('doc', { ...workspace.getDoc(), actor: null });
+  send('lock', { lock: workspace.getLock() });
+  const unsubscribe = workspace.subscribe((event) => send(event.type, sseData(event)));
+  const heartbeat = setInterval(() => res.write(': hb\n\n'), 25_000);
+  req.on('close', () => { clearInterval(heartbeat); unsubscribe(); });
+}
+
+function runtimesSummary() {
+  return Object.entries(RUNTIMES).map(([id, rt]) => ({
+    id,
+    name: rt.name,
+    version: detected[id] ? detected[id].version : null,
+    available: Boolean(detected[id]),
+  }));
+}
+
 function handleRuntimes(res) {
-  sendJson(res, 200, {
-    runtimes: Object.entries(RUNTIMES).map(([id, rt]) => ({
-      id,
-      name: rt.name,
-      version: detected[id] ? detected[id].version : null,
-      available: Boolean(detected[id]),
-    })),
+  sendJson(res, 200, { runtimes: runtimesSummary() });
+}
+
+// Shared by /api/run's handler and the MCP run_script tool.
+async function runScript({ runtime, code, stdin = '' }) {
+  if (!Object.hasOwn(RUNTIMES, runtime)) throw new Error('Unknown runtime');
+  if (!detected[runtime]) throw new Error(`${RUNTIMES[runtime].name} is not installed on the server`);
+  if (Buffer.byteLength(code, 'utf8') > MAX_CODE_BYTES) throw new Error('Code is larger than 1 MB');
+  if (activeRuns >= MAX_CONCURRENT_RUNS) throw new Error('Too many programs running; try again shortly');
+  activeRuns++;
+  try {
+    return await runCode(runtime, code, stdin);
+  } finally {
+    activeRuns--;
+  }
+}
+
+async function handleAgentPrompt(agents, req, res) {
+  const ctype = (req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+  if (ctype !== 'application/json') return sendJson(res, 415, { error: 'Content-Type must be application/json' });
+  let payload;
+  try {
+    payload = JSON.parse(await readBody(req, 256 * 1024));
+  } catch (err) {
+    return sendJson(res, err.status === 413 ? 413 : 400, { error: err.status === 413 ? 'Prompt too large' : 'Invalid JSON body' });
+  }
+  const { cli, prompt } = payload || {};
+  if (typeof cli !== 'string' || typeof prompt !== 'string' || !prompt.trim()) {
+    return sendJson(res, 400, { error: '"cli" and a non-empty "prompt" are required' });
+  }
+  const result = await agents.prompt({ cli, prompt });
+  if (!result.ok && result.error === 'unavailable') return sendJson(res, 503, { error: 'That CLI is not installed on the server' });
+  if (!result.ok && (result.error === 'busy' || result.error === 'locked')) {
+    return sendJson(res, 423, { error: 'The workspace is busy with another agent; try again when it finishes' });
+  }
+  sendJson(res, 200, result);
+}
+
+function createApp({ workspace = createWorkspace(), agents } = {}) {
+  agents = agents || createAgentManager({ workspace, detected: {} });
+  const mcp = createMcpHandler({ workspace, runScript, runtimesSummary });
+  return http.createServer(async (req, res) => {
+    try {
+      if (!isRequestAllowed(req)) return sendJson(res, 403, { error: 'Forbidden origin/host' });
+      const { pathname } = new URL(req.url, 'http://localhost');
+
+      if (pathname === '/api/runtimes') {
+        if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { error: 'Method not allowed' });
+        return handleRuntimes(res);
+      }
+      if (pathname === '/api/run') {
+        if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed' });
+        return await handleRun(req, res);
+      }
+      if (pathname === '/api/workspace') {
+        if (req.method === 'GET' || req.method === 'HEAD') return handleWorkspaceGet(workspace, res);
+        if (req.method === 'PUT') return await handleWorkspacePut(workspace, req, res);
+        return sendJson(res, 405, { error: 'Method not allowed' });
+      }
+      if (pathname === '/api/events') {
+        if (req.method !== 'GET') return sendJson(res, 405, { error: 'Method not allowed' });
+        return handleEvents(workspace, req, res);
+      }
+      if (pathname === '/api/agents') {
+        if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { error: 'Method not allowed' });
+        return sendJson(res, 200, { agents: agents.list() });
+      }
+      if (pathname === '/api/agent/prompt') {
+        if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed' });
+        return await handleAgentPrompt(agents, req, res);
+      }
+      if (pathname === '/api/agent/reset') {
+        if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed' });
+        agents.reset();
+        return sendJson(res, 200, { ok: true });
+      }
+      if (pathname === '/mcp') {
+        if (req.method === 'DELETE') return mcp.handleDelete(req, res, sendJson);
+        if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed. MCP messages go over POST.' });
+        const ctype = (req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+        if (ctype !== 'application/json') return sendJson(res, 415, { error: 'Content-Type must be application/json' });
+        let payload;
+        try {
+          payload = JSON.parse(await readBody(req, MAX_BODY_BYTES));
+        } catch (err) {
+          const status = err.status === 413 ? 413 : 400;
+          return sendJson(res, status, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
+        }
+        return await mcp.handlePost(req, res, payload, sendJson);
+      }
+      if (pathname.startsWith('/api/')) return sendJson(res, 404, { error: 'Not found' });
+      if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { error: 'Method not allowed' });
+      return await serveStatic(req, res, pathname);
+    } catch (err) {
+      console.error(err);
+      if (!res.headersSent) sendJson(res, 500, { error: 'Internal server error' });
+      else res.destroy();
+    }
   });
 }
 
-const server = http.createServer(async (req, res) => {
-  try {
-    if (!isRequestAllowed(req)) return sendJson(res, 403, { error: 'Forbidden origin/host' });
-    const { pathname } = new URL(req.url, 'http://localhost');
+module.exports = { createApp, detectRuntimes, runCode };
 
-    if (pathname === '/api/runtimes') {
-      if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { error: 'Method not allowed' });
-      return handleRuntimes(res);
+if (require.main === module) {
+  Promise.all([detectRuntimes(), detectAgents()]).then(([, agentBins]) => {
+    for (const [id, info] of Object.entries(detected)) {
+      console.log(`  ${RUNTIMES[id].name.padEnd(12)} ${info ? `${info.version} (${info.bin})` : 'NOT FOUND'}`);
     }
-    if (pathname === '/api/run') {
-      if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed' });
-      return await handleRun(req, res);
+    for (const [id, info] of Object.entries(agentBins)) {
+      console.log(`  ${id.padEnd(12)} ${info ? `${info.version} (${info.bin})` : 'not found'}`);
     }
-    if (pathname.startsWith('/api/')) return sendJson(res, 404, { error: 'Not found' });
-    if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { error: 'Method not allowed' });
-    return await serveStatic(req, res, pathname);
-  } catch (err) {
-    console.error(err);
-    if (!res.headersSent) sendJson(res, 500, { error: 'Internal server error' });
-    else res.destroy();
-  }
-});
-
-detectRuntimes().then(() => {
-  for (const [id, info] of Object.entries(detected)) {
-    console.log(`  ${RUNTIMES[id].name.padEnd(12)} ${info ? `${info.version} (${info.bin})` : 'NOT FOUND'}`);
-  }
-  server.listen(PORT, HOST, () => {
-    const shown = HOST.includes(':') ? `[${HOST}]` : HOST;
-    console.log(`\nwebpy running at http://${shown}:${PORT}`);
+    const workspace = createWorkspace();
+    const agents = createAgentManager({
+      workspace,
+      detected: agentBins,
+      timeoutMs: Number(process.env.AGENT_TIMEOUT_MS) || 300_000,
+    });
+    createApp({ workspace, agents }).listen(PORT, HOST, () => {
+      const shown = HOST.includes(':') ? `[${HOST}]` : HOST;
+      console.log(`\nwebpy running at http://${shown}:${PORT}`);
+    });
   });
-});
+}

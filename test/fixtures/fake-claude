@@ -1,0 +1,14 @@
+#!/bin/sh
+# Fake coding-agent CLI for tests. Behaves per FAKE_MODE:
+#   edit (default) — appends a line to main.py in cwd
+#   fail           — exits 2 with stderr
+#   sleep          — hangs 30s (for timeout tests)
+#   delete         — removes main.py
+if [ "$1" = "--version" ]; then echo "fake-claude 1.0.0"; exit 0; fi
+printf '%s|' "$@" | tr '\n' ' ' >> args.log; printf '\n' >> args.log
+case "${FAKE_MODE:-edit}" in
+  fail) echo "boom" >&2; exit 2 ;;
+  sleep) sleep 30 ;;
+  delete) rm -f main.py ;;
+  edit) printf '# edited by fake\n' >> main.py; echo "I edited main.py" ;;
+esac

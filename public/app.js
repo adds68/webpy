@@ -22,8 +22,11 @@
   const MAX_BYTES = 1024 * 1024;
   const HIGHLIGHT_LIMIT = 48_000;
   const MAX_HIGHLIGHTS = 3500;
-  const state = { runtimes: [], loading: false, running: false, hasResult: false };
+  const state = { runtimes: [], loading: false, running: false, hasResult: false, lock: null };
   const encoder = new TextEncoder();
+  let desiredRuntime = '';
+  let putTimer = 0;
+  let pendingPatch = null;
 
   function setConnection(text, tone) {
     $('connection-text').textContent = text;
@@ -44,9 +47,12 @@
   }
 
   function updateControls() {
-    runtime.disabled = state.loading || state.running || state.runtimes.length === 0;
-    run.disabled = state.loading || state.running || !availableRuntime();
-    clear.disabled = state.running || !state.hasResult;
+    const locked = Boolean(state.lock);
+    runtime.disabled = state.loading || state.running || state.runtimes.length === 0 || locked;
+    run.disabled = state.loading || state.running || !availableRuntime() || locked;
+    clear.disabled = state.running || !state.hasResult || locked;
+    $('open-file').disabled = locked;
+    code.readOnly = locked;
     run.classList.toggle('is-running', state.running);
     runIcon.toggleAttribute('hidden', state.running);
     runSpinner.hidden = !state.running;
@@ -103,7 +109,7 @@
 
   async function loadRuntimes() {
     if (state.loading || state.running) return;
-    const previous = runtime.value;
+    const previous = desiredRuntime || runtime.value;
     state.loading = true;
     runtime.replaceChildren(new Option('Loading runtimes…', ''));
     showMessage('runtime-notice', '');
@@ -183,8 +189,9 @@
       typeof result.timedOut === 'boolean' && typeof result.truncated === 'boolean';
   }
 
-  function showResult(result) {
+  function showResult(result, originLabel) {
     clearStreams();
+    if (originLabel) result = { ...result, originNotice: `${originLabel} ran this program.` };
     const hasOutput = result.stdout !== '' || result.stderr !== '';
     empty.hidden = hasOutput;
     $('streams').hidden = !hasOutput;
@@ -195,6 +202,7 @@
     if (!hasOutput) setEmpty('quiet', 'No output', 'The program did not write to stdout or stderr.');
 
     const messages = [];
+    if (result.originNotice) messages.push(result.originNotice);
     if (result.timedOut) messages.push('Program timed out (10s limit).');
     if (result.truncated) messages.push('Output was truncated at the server’s output limit.');
     if (messages.length) {
@@ -353,6 +361,136 @@
     scheduleScroll();
   }
 
+  // ---------- server-held workspace sync ----------
+
+  function actorLabel(actor) {
+    if (actor === 'assistant') return 'The assistant';
+    if (typeof actor === 'string' && actor.startsWith('mcp:')) return 'A terminal agent';
+    return 'Another tab';
+  }
+
+  let putInflight = null;
+
+  function sendPatch() {
+    const body = pendingPatch;
+    pendingPatch = null;
+    if (!body) return Promise.resolve();
+    putInflight = (async () => {
+      try {
+        const response = await fetch('/api/workspace', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        // Locked or offline: keep the edits and retry when the lock lifts.
+        if (response.status === 409) pendingPatch = { ...body, ...pendingPatch };
+      } catch {
+        pendingPatch = { ...body, ...pendingPatch };
+      } finally {
+        putInflight = null;
+      }
+    })();
+    return putInflight;
+  }
+
+  function queuePut(patch) {
+    pendingPatch = { ...pendingPatch, ...patch };
+    clearTimeout(putTimer);
+    putTimer = setTimeout(sendPatch, 400);
+  }
+
+  // Push any unsent edits now; agents read the server copy, not the textarea.
+  async function flushEdits() {
+    clearTimeout(putTimer);
+    if (putInflight) await putInflight;
+    if (pendingPatch) await sendPatch();
+    if (putInflight) await putInflight;
+  }
+
+  function setCode(value, { filename } = {}) {
+    const scrollTop = code.scrollTop;
+    const scrollLeft = code.scrollLeft;
+    code.value = value;
+    code.scrollTop = scrollTop;
+    code.scrollLeft = scrollLeft;
+    if (filename) { $('filename').textContent = filename; $('filename').title = filename; }
+    renderEditor();
+  }
+
+  function setRuntime(id) {
+    desiredRuntime = id;
+    if ([...runtime.options].some((option) => option.value === id)) runtime.value = id;
+    updateControls();
+    if (!state.hasResult) idleStatus();
+  }
+
+  let knownBootId = '';
+
+  function applyRemoteDoc(data) {
+    if (data.bootId) {
+      // A restarted server is at rev 0 with the welcome sample; our buffer is
+      // the real document. Push it instead of letting it be overwritten.
+      const restarted = knownBootId && data.bootId !== knownBootId;
+      knownBootId = data.bootId;
+      if (restarted && data.rev === 0 && typeof data.code === 'string' && data.code !== code.value) {
+        queuePut({ code: code.value, runtime: runtime.value });
+        return;
+      }
+    }
+    if (data.runtime && data.runtime !== runtime.value) setRuntime(data.runtime);
+    if (data.filename) { $('filename').textContent = data.filename; $('filename').title = data.filename; }
+    if (typeof data.code === 'string' && data.code !== code.value) {
+      setCode(data.code);
+      if (data.actor && data.actor !== 'user') {
+        $('file-announcement').textContent = `${actorLabel(data.actor)} updated the code.`;
+      }
+    }
+  }
+
+  function setLock(lock) {
+    state.lock = lock || null;
+    $('lock-banner').hidden = !state.lock;
+    if (state.lock) $('lock-banner-text').textContent = `${state.lock.label} is working in this workspace — the editor is read-only until it finishes.`;
+    else if (pendingPatch) queuePut({}); // retry edits refused while locked
+    updateControls();
+    window.webpy?.onLockChange?.(state.lock);
+  }
+
+  window.webpy = {
+    getDoc: () => ({ filename: $('filename').textContent, runtime: runtime.value, code: code.value }),
+    setCode,
+    setRuntime,
+    showRunResult(result, originLabel) {
+      if (!isRunResult(result)) return;
+      showResult(result, originLabel);
+      updateControls();
+    },
+    setLock,
+    flushEdits,
+    logAgent: () => {},      // replaced by agent.js
+    setAgentStatus: () => {}, // replaced by agent.js
+  };
+
+  async function initWorkspace() {
+    try {
+      const doc = await requestJSON('/api/workspace', { cache: 'no-store' });
+      if (typeof doc.code === 'string') applyRemoteDoc({ ...doc, actor: null });
+      setLock(doc.lock);
+    } catch { /* server offline; connection badge already updated */ }
+    const events = new EventSource('/api/events');
+    events.addEventListener('doc', (event) => applyRemoteDoc(JSON.parse(event.data)));
+    events.addEventListener('lock', (event) => setLock(JSON.parse(event.data).lock));
+    events.addEventListener('run-result', (event) => {
+      const { result, origin } = JSON.parse(event.data);
+      window.webpy.showRunResult(result, origin === 'mcp' ? 'A terminal agent' : 'The assistant');
+    });
+    events.addEventListener('agent-log', (event) => window.webpy.logAgent(JSON.parse(event.data).text));
+    events.addEventListener('agent-status', (event) => window.webpy.setAgentStatus(JSON.parse(event.data)));
+    events.addEventListener('open', () => setConnection('Server online', 'good'));
+    events.addEventListener('error', () => setConnection('Reconnecting…', 'warn'));
+  }
+
+  code.addEventListener('input', () => queuePut({ code: code.value }));
   code.addEventListener('input', schedulePaint);
   code.addEventListener('scroll', scheduleScroll, { passive: true });
   for (const type of ['click', 'keyup', 'select', 'focus', 'blur']) code.addEventListener(type, scheduleScroll);
@@ -363,6 +501,7 @@
     if (event.isComposing) return;
     if (event.key === 'Tab' && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
       event.preventDefault();
+      if (code.readOnly) return; // setRangeText would bypass the agent lock
       code.setRangeText('    ', code.selectionStart, code.selectionEnd, 'end');
       code.dispatchEvent(new Event('input', { bubbles: true }));
     } else if (event.key === 'Escape') {
@@ -391,6 +530,7 @@
       code.scrollTop = code.scrollLeft = 0;
       $('filename').textContent = file.name;
       $('filename').title = file.name;
+      queuePut({ code: value, filename: file.name });
       showMessage('file-notice', '');
       $('file-announcement').textContent = `Opened ${file.name} in the editor.`;
       code.focus({ preventScroll: true });
@@ -413,7 +553,7 @@
   let dragDepth = 0;
   const resetDrop = () => { dragDepth = 0; dropOverlay.hidden = true; };
   panel.addEventListener('dragenter', (event) => {
-    if (!hasFiles(event)) return;
+    if (!hasFiles(event) || state.lock) return;
     event.preventDefault();
     dragDepth++;
     dropOverlay.hidden = false;
@@ -433,7 +573,8 @@
     if (!files?.length) return;
     event.preventDefault();
     event.stopPropagation();
-    if (files.length > 1) showMessage('file-notice', 'Open one file at a time. Drop a single .py or .txt file.');
+    if (state.lock) showMessage('file-notice', `${state.lock.label} holds the workspace — drop the file again when it finishes.`);
+    else if (files.length > 1) showMessage('file-notice', 'Open one file at a time. Drop a single .py or .txt file.');
     else openFile(files[0]);
   });
   // A missed drop should not navigate away and discard the source buffer.
@@ -452,7 +593,7 @@
     if (value.endsWith('\n')) lines--;
     $('stdin-summary').textContent = lines ? `${lines} ${lines === 1 ? 'line' : 'lines'}` : 'Optional';
   });
-  runtime.addEventListener('change', () => { updateControls(); if (!state.hasResult) idleStatus(); });
+  runtime.addEventListener('change', () => { desiredRuntime = runtime.value; queuePut({ runtime: runtime.value }); updateControls(); if (!state.hasResult) idleStatus(); });
   run.addEventListener('click', runProgram);
   $('retry-runtimes').addEventListener('click', loadRuntimes);
   clear.addEventListener('click', () => { clearOutput(); outputScroll.focus({ preventScroll: true }); });
@@ -476,5 +617,5 @@
 
   measureEditor();
   renderEditor();
-  loadRuntimes();
+  initWorkspace().finally(loadRuntimes);
 })();
