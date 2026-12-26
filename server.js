@@ -13,6 +13,7 @@ const fsp = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn, execFile } = require('node:child_process');
+const { createWorkspace } = require('./lib/workspace');
 
 const HOST = process.env.HOST || '127.0.0.1';
 const PORT = Number(process.env.PORT) || 3000;
@@ -315,6 +316,57 @@ async function handleRun(req, res) {
   }
 }
 
+function handleWorkspaceGet(workspace, res) {
+  sendJson(res, 200, { ...workspace.getDoc(), lock: workspace.getLock() });
+}
+
+async function handleWorkspacePut(workspace, req, res) {
+  const ctype = (req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+  if (ctype !== 'application/json') return sendJson(res, 415, { error: 'Content-Type must be application/json' });
+  let payload;
+  try {
+    payload = JSON.parse(await readBody(req, MAX_BODY_BYTES));
+  } catch (err) {
+    if (err.status === 413) return sendJson(res, 413, { error: 'Request too large' });
+    return sendJson(res, 400, { error: 'Invalid JSON body' });
+  }
+  if (!payload || typeof payload !== 'object') return sendJson(res, 400, { error: 'Invalid JSON body' });
+  const patch = {};
+  for (const key of ['code', 'runtime', 'filename']) {
+    if (payload[key] !== undefined) patch[key] = payload[key];
+  }
+  if (Object.keys(patch).length === 0) return sendJson(res, 400, { error: 'Nothing to update' });
+  const result = workspace.setDoc(patch, 'user');
+  if (!result.ok) {
+    if (result.error === 'locked') {
+      const lock = workspace.getLock();
+      return sendJson(res, 409, { error: `The workspace is locked by ${lock ? lock.label : 'an agent'}` });
+    }
+    return sendJson(res, result.error.includes('1 MB') ? 413 : 400, { error: result.error });
+  }
+  sendJson(res, 200, { rev: result.rev });
+}
+
+function sseData(event) {
+  if (event.type === 'doc') return { ...event.doc, actor: event.actor ?? null };
+  const { type, ...rest } = event;
+  return rest;
+}
+
+function handleEvents(workspace, req, res) {
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  });
+  const send = (type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
+  send('doc', { ...workspace.getDoc(), actor: null });
+  send('lock', { lock: workspace.getLock() });
+  const unsubscribe = workspace.subscribe((event) => send(event.type, sseData(event)));
+  const heartbeat = setInterval(() => res.write(': hb\n\n'), 25_000);
+  req.on('close', () => { clearInterval(heartbeat); unsubscribe(); });
+}
+
 function handleRuntimes(res) {
   sendJson(res, 200, {
     runtimes: Object.entries(RUNTIMES).map(([id, rt]) => ({
@@ -326,35 +378,50 @@ function handleRuntimes(res) {
   });
 }
 
-const server = http.createServer(async (req, res) => {
-  try {
-    if (!isRequestAllowed(req)) return sendJson(res, 403, { error: 'Forbidden origin/host' });
-    const { pathname } = new URL(req.url, 'http://localhost');
+function createApp({ workspace = createWorkspace() } = {}) {
+  return http.createServer(async (req, res) => {
+    try {
+      if (!isRequestAllowed(req)) return sendJson(res, 403, { error: 'Forbidden origin/host' });
+      const { pathname } = new URL(req.url, 'http://localhost');
 
-    if (pathname === '/api/runtimes') {
+      if (pathname === '/api/runtimes') {
+        if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { error: 'Method not allowed' });
+        return handleRuntimes(res);
+      }
+      if (pathname === '/api/run') {
+        if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed' });
+        return await handleRun(req, res);
+      }
+      if (pathname === '/api/workspace') {
+        if (req.method === 'GET' || req.method === 'HEAD') return handleWorkspaceGet(workspace, res);
+        if (req.method === 'PUT') return await handleWorkspacePut(workspace, req, res);
+        return sendJson(res, 405, { error: 'Method not allowed' });
+      }
+      if (pathname === '/api/events') {
+        if (req.method !== 'GET') return sendJson(res, 405, { error: 'Method not allowed' });
+        return handleEvents(workspace, req, res);
+      }
+      if (pathname.startsWith('/api/')) return sendJson(res, 404, { error: 'Not found' });
       if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { error: 'Method not allowed' });
-      return handleRuntimes(res);
+      return await serveStatic(req, res, pathname);
+    } catch (err) {
+      console.error(err);
+      if (!res.headersSent) sendJson(res, 500, { error: 'Internal server error' });
+      else res.destroy();
     }
-    if (pathname === '/api/run') {
-      if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed' });
-      return await handleRun(req, res);
-    }
-    if (pathname.startsWith('/api/')) return sendJson(res, 404, { error: 'Not found' });
-    if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { error: 'Method not allowed' });
-    return await serveStatic(req, res, pathname);
-  } catch (err) {
-    console.error(err);
-    if (!res.headersSent) sendJson(res, 500, { error: 'Internal server error' });
-    else res.destroy();
-  }
-});
-
-detectRuntimes().then(() => {
-  for (const [id, info] of Object.entries(detected)) {
-    console.log(`  ${RUNTIMES[id].name.padEnd(12)} ${info ? `${info.version} (${info.bin})` : 'NOT FOUND'}`);
-  }
-  server.listen(PORT, HOST, () => {
-    const shown = HOST.includes(':') ? `[${HOST}]` : HOST;
-    console.log(`\nwebpy running at http://${shown}:${PORT}`);
   });
-});
+}
+
+module.exports = { createApp, detectRuntimes, runCode };
+
+if (require.main === module) {
+  detectRuntimes().then(() => {
+    for (const [id, info] of Object.entries(detected)) {
+      console.log(`  ${RUNTIMES[id].name.padEnd(12)} ${info ? `${info.version} (${info.bin})` : 'NOT FOUND'}`);
+    }
+    createApp().listen(PORT, HOST, () => {
+      const shown = HOST.includes(':') ? `[${HOST}]` : HOST;
+      console.log(`\nwebpy running at http://${shown}:${PORT}`);
+    });
+  });
+}
