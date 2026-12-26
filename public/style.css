@@ -103,6 +103,10 @@ kbd { font-family: var(--mono); }
 .text-button { min-height: 28px; padding-inline: 8px; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
 .icon-button { width: 30px; height: 30px; padding: 4px; }
 .workspace-message button:hover { background: #efdfbf; }
+.lock-message { border-color: #c4d8ab; background: #edf5e0; color: #3c5a28; }
+.lock-message .icon { animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .45; } }
+.source-text:read-only { caret-color: transparent; }
 
 .workspace-grid { display: grid; grid-template-columns: minmax(0, 1.62fr) minmax(0, 1fr); align-items: stretch; gap: 16px; margin-top: 15px; }
 .source-column { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
