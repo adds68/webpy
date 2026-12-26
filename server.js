@@ -14,6 +14,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn, execFile } = require('node:child_process');
 const { createWorkspace } = require('./lib/workspace');
+const { detectAgents, createAgentManager } = require('./lib/agents');
 
 const HOST = process.env.HOST || '127.0.0.1';
 const PORT = Number(process.env.PORT) || 3000;
@@ -378,7 +379,29 @@ function handleRuntimes(res) {
   });
 }
 
-function createApp({ workspace = createWorkspace() } = {}) {
+async function handleAgentPrompt(agents, req, res) {
+  const ctype = (req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+  if (ctype !== 'application/json') return sendJson(res, 415, { error: 'Content-Type must be application/json' });
+  let payload;
+  try {
+    payload = JSON.parse(await readBody(req, 256 * 1024));
+  } catch (err) {
+    return sendJson(res, err.status === 413 ? 413 : 400, { error: err.status === 413 ? 'Prompt too large' : 'Invalid JSON body' });
+  }
+  const { cli, prompt } = payload || {};
+  if (typeof cli !== 'string' || typeof prompt !== 'string' || !prompt.trim()) {
+    return sendJson(res, 400, { error: '"cli" and a non-empty "prompt" are required' });
+  }
+  const result = await agents.prompt({ cli, prompt });
+  if (!result.ok && result.error === 'unavailable') return sendJson(res, 503, { error: 'That CLI is not installed on the server' });
+  if (!result.ok && (result.error === 'busy' || result.error === 'locked')) {
+    return sendJson(res, 423, { error: 'The workspace is busy with another agent; try again when it finishes' });
+  }
+  sendJson(res, 200, result);
+}
+
+function createApp({ workspace = createWorkspace(), agents } = {}) {
+  agents = agents || createAgentManager({ workspace, detected: {} });
   return http.createServer(async (req, res) => {
     try {
       if (!isRequestAllowed(req)) return sendJson(res, 403, { error: 'Forbidden origin/host' });
@@ -401,6 +424,19 @@ function createApp({ workspace = createWorkspace() } = {}) {
         if (req.method !== 'GET') return sendJson(res, 405, { error: 'Method not allowed' });
         return handleEvents(workspace, req, res);
       }
+      if (pathname === '/api/agents') {
+        if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { error: 'Method not allowed' });
+        return sendJson(res, 200, { agents: agents.list() });
+      }
+      if (pathname === '/api/agent/prompt') {
+        if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed' });
+        return await handleAgentPrompt(agents, req, res);
+      }
+      if (pathname === '/api/agent/reset') {
+        if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed' });
+        agents.reset();
+        return sendJson(res, 200, { ok: true });
+      }
       if (pathname.startsWith('/api/')) return sendJson(res, 404, { error: 'Not found' });
       if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { error: 'Method not allowed' });
       return await serveStatic(req, res, pathname);
@@ -415,11 +451,16 @@ function createApp({ workspace = createWorkspace() } = {}) {
 module.exports = { createApp, detectRuntimes, runCode };
 
 if (require.main === module) {
-  detectRuntimes().then(() => {
+  Promise.all([detectRuntimes(), detectAgents()]).then(([, agentBins]) => {
     for (const [id, info] of Object.entries(detected)) {
       console.log(`  ${RUNTIMES[id].name.padEnd(12)} ${info ? `${info.version} (${info.bin})` : 'NOT FOUND'}`);
     }
-    createApp().listen(PORT, HOST, () => {
+    for (const [id, info] of Object.entries(agentBins)) {
+      console.log(`  ${id.padEnd(12)} ${info ? `${info.version} (${info.bin})` : 'not found'}`);
+    }
+    const workspace = createWorkspace();
+    const agents = createAgentManager({ workspace, detected: agentBins });
+    createApp({ workspace, agents }).listen(PORT, HOST, () => {
       const shown = HOST.includes(':') ? `[${HOST}]` : HOST;
       console.log(`\nwebpy running at http://${shown}:${PORT}`);
     });
