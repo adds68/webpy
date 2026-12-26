@@ -9,6 +9,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%23c9ef84'/%3E%3Cpath d='m9 13 8 7-8 7m12-1h9' fill='none' stroke='%23212b20' stroke-linecap='square' stroke-width='3.8'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/style.css">
   <script defer src="/app.js"></script>
+  <script defer src="/agent.js"></script>
 </head>
 <body>
   <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
@@ -28,6 +29,7 @@
       <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2.8c2.2 1.6 5.2 2.5 8 3v5.6c0 4.4-3.3 7.7-8 9.8-4.7-2.1-8-5.4-8-9.8V5.8c2.8-.5 5.8-1.4 8-3z"/><path d="m8.6 11.9 2.2 2.2 4.7-4.8"/></symbol>
       <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
       <symbol id="i-alert" viewBox="0 0 24 24"><path d="m10.5 4.3-8 14A1.8 1.8 0 0 0 4.1 21h15.8a1.8 1.8 0 0 0 1.6-2.7l-8-14a1.7 1.7 0 0 0-3 0z"/><path d="M12 9v5m0 3v.2"/></symbol>
+      <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3.5 13.7 8.8 19 10.5l-5.3 1.7L12 17.5l-1.7-5.3L5 10.5l5.3-1.7zM18.5 15.5l.8 1.9 1.9.8-1.9.8-.8 1.9-.8-1.9-1.9-.8 1.9-.8z"/></symbol>
     </defs>
   </svg>
 
@@ -138,6 +140,23 @@ print("Runtime:", sys.implementation.name)</textarea>
           <details class="stdin-panel" id="stdin-panel">
             <summary id="stdin-toggle"><svg class="icon input-icon" aria-hidden="true"><use href="#i-input"/></svg><span class="stdin-title">Standard input</span><span class="stdin-badge">stdin</span><span id="stdin-summary" class="stdin-summary">Optional</span><svg class="icon disclosure-icon" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
             <div class="stdin-content"><label for="stdin">Text to send to your program, one line at a time.</label><textarea id="stdin" rows="3" placeholder="Enter input values here…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea></div>
+          </details>
+
+          <details class="stdin-panel assistant-panel" id="assistant-panel" hidden>
+            <summary id="assistant-toggle"><svg class="icon input-icon" aria-hidden="true"><use href="#i-spark"/></svg><span class="stdin-title">AI assistant</span><span class="stdin-badge">agent</span><span id="assistant-summary" class="stdin-summary">Idle</span><svg class="icon disclosure-icon" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+            <div class="assistant-content">
+              <div class="assistant-controls">
+                <div class="select-wrap assistant-select"><select id="agent-cli" aria-label="Coding agent CLI"></select><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></div>
+                <button type="button" class="text-button" id="agent-reset">Reset session</button>
+              </div>
+              <label for="agent-prompt">Describe the script you want, or a change to the current one.</label>
+              <textarea id="agent-prompt" rows="3" placeholder="e.g. Read numbers from stdin and print their average…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="true"></textarea>
+              <div class="assistant-actions">
+                <span class="assistant-status" id="agent-status-text" role="status" aria-live="polite"></span>
+                <button type="button" class="button button-secondary" id="agent-send"><svg class="icon" aria-hidden="true"><use href="#i-spark"/></svg><span class="spinner" aria-hidden="true" hidden></span><span id="agent-send-label">Ask agent</span></button>
+              </div>
+              <pre id="agent-transcript" class="agent-transcript" hidden tabindex="0" aria-label="Agent transcript"></pre>
+            </div>
           </details>
         </div>
 

@@ -418,6 +418,7 @@
     $('lock-banner').hidden = !state.lock;
     if (state.lock) $('lock-banner-text').textContent = `${state.lock.label} is working in this workspace — the editor is read-only until it finishes.`;
     updateControls();
+    window.webpy?.onLockChange?.(state.lock);
   }
 
   window.webpy = {
