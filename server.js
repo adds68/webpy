@@ -15,6 +15,7 @@ const path = require('node:path');
 const { spawn, execFile } = require('node:child_process');
 const { createWorkspace } = require('./lib/workspace');
 const { detectAgents, createAgentManager } = require('./lib/agents');
+const { createMcpHandler } = require('./lib/mcp');
 
 const HOST = process.env.HOST || '127.0.0.1';
 const PORT = Number(process.env.PORT) || 3000;
@@ -368,15 +369,31 @@ function handleEvents(workspace, req, res) {
   req.on('close', () => { clearInterval(heartbeat); unsubscribe(); });
 }
 
+function runtimesSummary() {
+  return Object.entries(RUNTIMES).map(([id, rt]) => ({
+    id,
+    name: rt.name,
+    version: detected[id] ? detected[id].version : null,
+    available: Boolean(detected[id]),
+  }));
+}
+
 function handleRuntimes(res) {
-  sendJson(res, 200, {
-    runtimes: Object.entries(RUNTIMES).map(([id, rt]) => ({
-      id,
-      name: rt.name,
-      version: detected[id] ? detected[id].version : null,
-      available: Boolean(detected[id]),
-    })),
-  });
+  sendJson(res, 200, { runtimes: runtimesSummary() });
+}
+
+// Shared by /api/run's handler and the MCP run_script tool.
+async function runScript({ runtime, code, stdin = '' }) {
+  if (!Object.hasOwn(RUNTIMES, runtime)) throw new Error('Unknown runtime');
+  if (!detected[runtime]) throw new Error(`${RUNTIMES[runtime].name} is not installed on the server`);
+  if (Buffer.byteLength(code, 'utf8') > MAX_CODE_BYTES) throw new Error('Code is larger than 1 MB');
+  if (activeRuns >= MAX_CONCURRENT_RUNS) throw new Error('Too many programs running; try again shortly');
+  activeRuns++;
+  try {
+    return await runCode(runtime, code, stdin);
+  } finally {
+    activeRuns--;
+  }
 }
 
 async function handleAgentPrompt(agents, req, res) {
@@ -402,6 +419,7 @@ async function handleAgentPrompt(agents, req, res) {
 
 function createApp({ workspace = createWorkspace(), agents } = {}) {
   agents = agents || createAgentManager({ workspace, detected: {} });
+  const mcp = createMcpHandler({ workspace, runScript, runtimesSummary });
   return http.createServer(async (req, res) => {
     try {
       if (!isRequestAllowed(req)) return sendJson(res, 403, { error: 'Forbidden origin/host' });
@@ -436,6 +454,20 @@ function createApp({ workspace = createWorkspace(), agents } = {}) {
         if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed' });
         agents.reset();
         return sendJson(res, 200, { ok: true });
+      }
+      if (pathname === '/mcp') {
+        if (req.method === 'DELETE') return mcp.handleDelete(req, res, sendJson);
+        if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed. MCP messages go over POST.' });
+        const ctype = (req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+        if (ctype !== 'application/json') return sendJson(res, 415, { error: 'Content-Type must be application/json' });
+        let payload;
+        try {
+          payload = JSON.parse(await readBody(req, MAX_BODY_BYTES));
+        } catch (err) {
+          const status = err.status === 413 ? 413 : 400;
+          return sendJson(res, status, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
+        }
+        return await mcp.handlePost(req, res, payload, sendJson);
       }
       if (pathname.startsWith('/api/')) return sendJson(res, 404, { error: 'Not found' });
       if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { error: 'Method not allowed' });
