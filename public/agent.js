@@ -67,6 +67,7 @@
     setStatus('Starting…');
     append(`\n▶ You: ${prompt}\n`);
     try {
+      await window.webpy.flushEdits?.(); // the agent reads the server copy
       const response = await fetch('/api/agent/prompt', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

@@ -88,6 +88,36 @@ test('lease expires after leaseMs (injected now())', () => {
   assert.equal(ws.renew('mcp:abc'), false);
 });
 
+test('lease expiry is pushed to subscribers without polling', async () => {
+  const ws = createWorkspace({ leaseMs: 30 });
+  const events = [];
+  ws.subscribe((event) => events.push(event));
+  ws.tryAcquire('mcp:x', 'MCP');
+  await new Promise((resolve) => setTimeout(resolve, 90));
+  assert.ok(events.some((event) => event.type === 'lock' && event.lock === null),
+    'lock release event arrives with no reads');
+});
+
+test('doc carries a stable bootId', () => {
+  const ws = createWorkspace();
+  const { bootId } = ws.getDoc();
+  assert.equal(typeof bootId, 'string');
+  assert.ok(bootId.length >= 8);
+  ws.setDoc({ code: 'x = 1\n' }, 'user');
+  assert.equal(ws.getDoc().bootId, bootId);
+  assert.notEqual(createWorkspace().getDoc().bootId, bootId);
+});
+
+test('ordinary filenames are accepted, path-ish ones rejected', () => {
+  const ws = createWorkspace();
+  for (const filename of ['foo (1).py', "bob's.py", 'résumé.py', 'a+b.py', 'notes.TXT']) {
+    assert.equal(ws.setDoc({ filename }, 'user').ok, true, filename);
+  }
+  for (const filename of ['.hidden.py', 'a\\b.py', `${'x'.repeat(130)}.py`, 'x.exe', 'a/b.py', '']) {
+    assert.equal(ws.setDoc({ filename }, 'user').ok, false, filename);
+  }
+});
+
 test('unsubscribe stops events', () => {
   const ws = createWorkspace();
   const events = [];

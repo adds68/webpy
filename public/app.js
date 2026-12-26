@@ -369,20 +369,42 @@
     return 'Another tab';
   }
 
-  function queuePut(patch) {
-    pendingPatch = { ...pendingPatch, ...patch };
-    clearTimeout(putTimer);
-    putTimer = setTimeout(async () => {
-      const body = pendingPatch;
-      pendingPatch = null;
+  let putInflight = null;
+
+  function sendPatch() {
+    const body = pendingPatch;
+    pendingPatch = null;
+    if (!body) return Promise.resolve();
+    putInflight = (async () => {
       try {
-        await requestJSON('/api/workspace', {
+        const response = await fetch('/api/workspace', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
         });
-      } catch { /* locked or offline; SSE state will reconcile */ }
-    }, 400);
+        // Locked or offline: keep the edits and retry when the lock lifts.
+        if (response.status === 409) pendingPatch = { ...body, ...pendingPatch };
+      } catch {
+        pendingPatch = { ...body, ...pendingPatch };
+      } finally {
+        putInflight = null;
+      }
+    })();
+    return putInflight;
+  }
+
+  function queuePut(patch) {
+    pendingPatch = { ...pendingPatch, ...patch };
+    clearTimeout(putTimer);
+    putTimer = setTimeout(sendPatch, 400);
+  }
+
+  // Push any unsent edits now; agents read the server copy, not the textarea.
+  async function flushEdits() {
+    clearTimeout(putTimer);
+    if (putInflight) await putInflight;
+    if (pendingPatch) await sendPatch();
+    if (putInflight) await putInflight;
   }
 
   function setCode(value, { filename } = {}) {
@@ -402,7 +424,19 @@
     if (!state.hasResult) idleStatus();
   }
 
+  let knownBootId = '';
+
   function applyRemoteDoc(data) {
+    if (data.bootId) {
+      // A restarted server is at rev 0 with the welcome sample; our buffer is
+      // the real document. Push it instead of letting it be overwritten.
+      const restarted = knownBootId && data.bootId !== knownBootId;
+      knownBootId = data.bootId;
+      if (restarted && data.rev === 0 && typeof data.code === 'string' && data.code !== code.value) {
+        queuePut({ code: code.value, runtime: runtime.value });
+        return;
+      }
+    }
     if (data.runtime && data.runtime !== runtime.value) setRuntime(data.runtime);
     if (data.filename) { $('filename').textContent = data.filename; $('filename').title = data.filename; }
     if (typeof data.code === 'string' && data.code !== code.value) {
@@ -417,6 +451,7 @@
     state.lock = lock || null;
     $('lock-banner').hidden = !state.lock;
     if (state.lock) $('lock-banner-text').textContent = `${state.lock.label} is working in this workspace — the editor is read-only until it finishes.`;
+    else if (pendingPatch) queuePut({}); // retry edits refused while locked
     updateControls();
     window.webpy?.onLockChange?.(state.lock);
   }
@@ -431,6 +466,7 @@
       updateControls();
     },
     setLock,
+    flushEdits,
     logAgent: () => {},      // replaced by agent.js
     setAgentStatus: () => {}, // replaced by agent.js
   };
@@ -465,6 +501,7 @@
     if (event.isComposing) return;
     if (event.key === 'Tab' && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
       event.preventDefault();
+      if (code.readOnly) return; // setRangeText would bypass the agent lock
       code.setRangeText('    ', code.selectionStart, code.selectionEnd, 'end');
       code.dispatchEvent(new Event('input', { bubbles: true }));
     } else if (event.key === 'Escape') {
@@ -516,7 +553,7 @@
   let dragDepth = 0;
   const resetDrop = () => { dragDepth = 0; dropOverlay.hidden = true; };
   panel.addEventListener('dragenter', (event) => {
-    if (!hasFiles(event)) return;
+    if (!hasFiles(event) || state.lock) return;
     event.preventDefault();
     dragDepth++;
     dropOverlay.hidden = false;
@@ -536,7 +573,8 @@
     if (!files?.length) return;
     event.preventDefault();
     event.stopPropagation();
-    if (files.length > 1) showMessage('file-notice', 'Open one file at a time. Drop a single .py or .txt file.');
+    if (state.lock) showMessage('file-notice', `${state.lock.label} holds the workspace — drop the file again when it finishes.`);
+    else if (files.length > 1) showMessage('file-notice', 'Open one file at a time. Drop a single .py or .txt file.');
     else openFile(files[0]);
   });
   // A missed drop should not navigate away and discard the source buffer.

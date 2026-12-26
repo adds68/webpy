@@ -110,6 +110,18 @@ test('SSE connect receives current doc and lock first', async () => {
   } finally { await close(); }
 });
 
+test('workspace GET and SSE doc events carry bootId', async () => {
+  const workspace = createWorkspace();
+  const { base, close } = await startApp(workspace);
+  try {
+    const body = await (await fetch(`${base}/api/workspace`)).json();
+    assert.equal(typeof body.bootId, 'string');
+    const events = await readSse(base, '/api/events', 2);
+    assert.equal(events[0].type, 'doc');
+    assert.equal(events[0].data.bootId, body.bootId);
+  } finally { await close(); }
+});
+
 test('PUT is followed by SSE doc event', async () => {
   const workspace = createWorkspace();
   const { base, close } = await startApp(workspace);

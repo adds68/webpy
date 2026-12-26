@@ -110,6 +110,20 @@ test('non-zero exit leaves doc unchanged, releases lock', async () => {
   assert.equal(workspace.getLock(), null);
 });
 
+test('a failed first prompt does not poison follow-ups with --continue', async () => {
+  const { manager, scratchDir } = await makeManager();
+  process.env.FAKE_MODE = 'fail';
+  try { await manager.prompt({ cli: 'claude', prompt: 'first' }); } finally { delete process.env.FAKE_MODE; }
+  const second = await manager.prompt({ cli: 'claude', prompt: 'second' });
+  assert.equal(second.ok, true);
+  const third = await manager.prompt({ cli: 'claude', prompt: 'third' });
+  assert.equal(third.ok, true);
+  const log = (await fsp.readFile(path.join(scratchDir, 'args.log'), 'utf8')).trim().split('\n');
+  assert.ok(!log[0].includes('--continue'), 'first run starts fresh');
+  assert.ok(!log[1].includes('--continue'), 'retry after failure starts fresh');
+  assert.ok(log[2].includes('--continue'), 'follow-up after success continues');
+});
+
 test('timeout kills the CLI and releases the lock', async () => {
   const { workspace, manager } = await makeManager({ timeoutMs: 200 });
   process.env.FAKE_MODE = 'sleep';
